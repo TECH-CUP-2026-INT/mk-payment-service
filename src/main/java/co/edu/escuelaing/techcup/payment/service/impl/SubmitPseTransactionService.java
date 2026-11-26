@@ -7,6 +7,7 @@ import co.edu.escuelaing.techcup.payment.service.Payer;
 import co.edu.escuelaing.techcup.payment.service.PaymentOrder;
 import co.edu.escuelaing.techcup.payment.service.PaymentOrderStatus;
 import co.edu.escuelaing.techcup.payment.service.ports.PaymentGatewayPort;
+import co.edu.escuelaing.techcup.payment.service.ports.PaymentItem;
 import co.edu.escuelaing.techcup.payment.service.ports.PaymentOrderRepositoryPort;
 import co.edu.escuelaing.techcup.payment.service.ports.PseTransactionResult;
 import co.edu.escuelaing.techcup.payment.service.ports.SubmitPseTransactionUseCase;
@@ -24,15 +25,18 @@ public class SubmitPseTransactionService implements SubmitPseTransactionUseCase 
     private final PaymentGatewayPort paymentGateway;
     private final String callbackUrl;
     private final String notificationUrl;
+    private final String itemCategoryId;
 
     public SubmitPseTransactionService(PaymentOrderRepositoryPort paymentOrderRepository,
             PaymentGatewayPort paymentGateway,
             @Value("${mercadopago.callback-url}") String callbackUrl,
-            @Value("${mercadopago.notification-url}") String notificationUrl) {
+            @Value("${mercadopago.notification-url}") String notificationUrl,
+            @Value("${mercadopago.item-category-id:sports}") String itemCategoryId) {
         this.paymentOrderRepository = paymentOrderRepository;
         this.paymentGateway = paymentGateway;
         this.callbackUrl = callbackUrl;
         this.notificationUrl = notificationUrl;
+        this.itemCategoryId = itemCategoryId;
     }
 
     @Override
@@ -49,7 +53,7 @@ public class SubmitPseTransactionService implements SubmitPseTransactionUseCase 
         try {
             result = paymentGateway.createPseTransaction(paymentOrder.getIdempotencyKey(), paymentOrder.getAmount(),
                     financialInstitution, payer, ipAddress, callbackUrl, notificationUrl,
-                    paymentOrder.getEnrollmentId());
+                    paymentOrder.getEnrollmentId(), PaymentItem.enrollmentFee(paymentOrder, itemCategoryId));
         } catch (Exception ex) {
             throw new PaymentGatewayException("Mercado Pago rechazó la solicitud de transacción PSE", ex);
         }

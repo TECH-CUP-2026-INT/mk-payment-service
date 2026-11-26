@@ -85,6 +85,8 @@ Endpoints are grouped into two resources, matching the OpenAPI tags: **Payment O
 
 `additional_info.ip_address`, also required by Mercado Pago, does **not** travel in this body: the backend captures it from the HTTP request itself (`X-Forwarded-For` header, or the socket IP if there is no proxy) to prevent a client from spoofing it.
 
+The rest of the data Mercado Pago's quality checklist asks for is derived server-side from the payment order, so the frontend does not send it either: `statement_descriptor` (`mercadopago.statement-descriptor`) goes on every payment, and `additional_info.items` is built from the order — `id` = `enrollmentId`, `title` = fixed product name, `description` = team + tournament, `category_id` = `mercadopago.item-category-id`, `quantity` = 1 and `unit_price` = the order amount.
+
 **Response `200 OK`:**
 
 ```json

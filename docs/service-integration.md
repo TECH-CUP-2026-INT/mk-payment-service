@@ -18,6 +18,17 @@ The service talks to exactly two external systems: it is consumed by **`mk-tourn
 
 Mercado Pago is the payment gateway. This service calls it through `MercadoPagoGatewayAdapter`, built on the official Mercado Pago Java SDK (`com.mercadopago:sdk-java`) and configured with `mercadopago.access-token` / `connect-timeout-millis` / `read-timeout-millis` (see [Configuration](configuration.md)).
 
+Every `POST /v1/payments` also carries the data Mercado Pago's quality checklist asks for, because it is what its fraud engine scores:
+
+| Field | Source | Why |
+|-------|--------|-----|
+| `statement_descriptor` | `mercadopago.statement-descriptor` | The payer recognizes the charge on their card statement, which lowers disputes and chargebacks |
+| `additional_info.items[].id` | the order's `enrollmentId` | Stable, traceable item identifier |
+| `additional_info.items[].title` | fixed product name | What is being bought |
+| `additional_info.items[].description` | team + tournament of the order | Tells the fraud engine exactly what is being paid for |
+| `additional_info.items[].category_id` | `mercadopago.item-category-id` | Industry category of the item |
+| `additional_info.items[].quantity` / `unit_price` | `1` / the order amount | `quantity * unit_price` must match `transaction_amount` |
+
 | Endpoint | Used by | Purpose |
 |----------|---------|---------|
 | `POST /v1/payments` | `SubmitPseTransaction` | Creates the actual PSE payment, sent with an `X-Idempotency-Key` header derived from the order |

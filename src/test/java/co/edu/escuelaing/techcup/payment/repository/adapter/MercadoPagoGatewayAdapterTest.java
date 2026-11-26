@@ -4,6 +4,7 @@ import co.edu.escuelaing.techcup.payment.exception.PaymentGatewayException;
 import co.edu.escuelaing.techcup.payment.service.Payer;
 import co.edu.escuelaing.techcup.payment.service.ports.CardPayer;
 import co.edu.escuelaing.techcup.payment.service.ports.CardTransactionResult;
+import co.edu.escuelaing.techcup.payment.service.ports.PaymentItem;
 import co.edu.escuelaing.techcup.payment.service.ports.PaymentMethodInfo;
 import co.edu.escuelaing.techcup.payment.service.ports.PaymentStatusResult;
 import co.edu.escuelaing.techcup.payment.service.ports.PseTransactionResult;
@@ -43,6 +44,9 @@ class MercadoPagoGatewayAdapterTest {
     private static final CardPayer CARD_PAYER = new CardPayer("payer@test.com", "CC", "123456789",
             "individual", "Juan", "Pérez", "11001", "Calle 1", "123", "Centro", "Bogotá", "601", "12345");
 
+    private static final PaymentItem ITEM = new PaymentItem("enr-1", "Inscripción a torneo TECH-CUP",
+            "Inscripción del equipo team-1 al torneo tournament-1", "sports", 1, new BigDecimal("50000"));
+
     private PaymentClient paymentClient;
     private PaymentMethodClient paymentMethodClient;
     private MercadoPagoGatewayAdapter adapter;
@@ -52,7 +56,7 @@ class MercadoPagoGatewayAdapterTest {
         paymentClient = mock(PaymentClient.class);
         paymentMethodClient = mock(PaymentMethodClient.class);
         adapter = new MercadoPagoGatewayAdapter(paymentClient, paymentMethodClient,
-                "test-token", 3000, 5000, false);
+                "test-token", 3000, 5000, false, "TECHCUP");
     }
 
     private static Payment payment(Long id, String status, String statusDetail, String externalResourceUrl) {
@@ -83,7 +87,7 @@ class MercadoPagoGatewayAdapterTest {
 
         PseTransactionResult result = adapter.createPseTransaction("idem-1", new BigDecimal("50000"), "1007",
                 PAYER, "200.10.20.30", "https://frontend.test/checkout/pse-return",
-                "https://backend.test/payment-orders/webhook", "enr-1");
+                "https://backend.test/payment-orders/webhook", "enr-1", ITEM);
 
         PaymentCreateRequest request = capturePaymentRequest().getValue();
         assertThat(request.getTransactionAmount()).isEqualByComparingTo("50000");
@@ -91,8 +95,19 @@ class MercadoPagoGatewayAdapterTest {
         assertThat(request.getCallbackUrl()).isEqualTo("https://frontend.test/checkout/pse-return");
         assertThat(request.getNotificationUrl()).isEqualTo("https://backend.test/payment-orders/webhook");
         assertThat(request.getExternalReference()).isEqualTo("enr-1");
+        assertThat(request.getStatementDescriptor()).isEqualTo("TECHCUP");
         assertThat(request.getTransactionDetails().getFinancialInstitution()).isEqualTo("1007");
         assertThat(request.getAdditionalInfo().getIpAddress()).isEqualTo("200.10.20.30");
+
+        assertThat(request.getAdditionalInfo().getItems()).singleElement().satisfies(item -> {
+            assertThat(item.getId()).isEqualTo("enr-1");
+            assertThat(item.getTitle()).isEqualTo("Inscripción a torneo TECH-CUP");
+            assertThat(item.getDescription()).isEqualTo("Inscripción del equipo team-1 al torneo tournament-1");
+            assertThat(item.getCategoryId()).isEqualTo("sports");
+            assertThat(item.getQuantity()).isEqualTo(1);
+            assertThat(item.getUnitPrice()).isEqualByComparingTo("50000");
+        });
+
         assertThat(request.getPayer().getEmail()).isEqualTo("payer@test.com");
         assertThat(request.getPayer().getEntityType()).isEqualTo("individual");
         assertThat(request.getPayer().getIdentification().getType()).isEqualTo("CC");
@@ -122,7 +137,7 @@ class MercadoPagoGatewayAdapterTest {
 
         adapter.createPseTransaction("idem-1", new BigDecimal("50000"), "1007", PAYER,
                 "200.10.20.30", "https://frontend.test/checkout/pse-return",
-                "https://backend.test/payment-orders/webhook", "enr-1");
+                "https://backend.test/payment-orders/webhook", "enr-1", ITEM);
 
         ArgumentCaptor<MPRequestOptions> optionsCaptor = ArgumentCaptor.forClass(MPRequestOptions.class);
         verify(paymentClient).create(any(PaymentCreateRequest.class), optionsCaptor.capture());
@@ -144,7 +159,7 @@ class MercadoPagoGatewayAdapterTest {
 
         PseTransactionResult result = adapter.createPseTransaction("idem-3", new BigDecimal("30000"), "1007",
                 PAYER, "200.10.20.30", "https://frontend.test/checkout/pse-return",
-                "https://backend.test/payment-orders/webhook", "enr-1");
+                "https://backend.test/payment-orders/webhook", "enr-1", ITEM);
 
         assertThat(result.mpPaymentId()).isEqualTo("789");
         assertThat(result.status()).isEqualTo("pending");
@@ -159,7 +174,7 @@ class MercadoPagoGatewayAdapterTest {
                 .thenReturn(response);
 
         CardTransactionResult result = adapter.createCardTransaction("idem-card", new BigDecimal("50000"),
-                "tok-visa", "visa", 1, CARD_PAYER, "https://backend.test/payment-orders/webhook", "enr-1");
+                "tok-visa", "visa", 1, CARD_PAYER, "https://backend.test/payment-orders/webhook", "enr-1", ITEM);
 
         PaymentCreateRequest request = capturePaymentRequest().getValue();
         assertThat(request.getTransactionAmount()).isEqualByComparingTo("50000");
@@ -168,6 +183,14 @@ class MercadoPagoGatewayAdapterTest {
         assertThat(request.getInstallments()).isEqualTo(1);
         assertThat(request.getNotificationUrl()).isEqualTo("https://backend.test/payment-orders/webhook");
         assertThat(request.getExternalReference()).isEqualTo("enr-1");
+        assertThat(request.getStatementDescriptor()).isEqualTo("TECHCUP");
+        assertThat(request.getAdditionalInfo().getItems()).singleElement().satisfies(item -> {
+            assertThat(item.getId()).isEqualTo("enr-1");
+            assertThat(item.getDescription()).isEqualTo("Inscripción del equipo team-1 al torneo tournament-1");
+            assertThat(item.getCategoryId()).isEqualTo("sports");
+            assertThat(item.getQuantity()).isEqualTo(1);
+            assertThat(item.getUnitPrice()).isEqualByComparingTo("50000");
+        });
         assertThat(request.getPayer().getEmail()).isEqualTo("payer@test.com");
         assertThat(request.getPayer().getIdentification().getType()).isEqualTo("CC");
         assertThat(request.getPayer().getIdentification().getNumber()).isEqualTo("123456789");
@@ -197,7 +220,7 @@ class MercadoPagoGatewayAdapterTest {
                 null, null, null, null, null, null, null);
 
         adapter.createCardTransaction("idem-card-2", new BigDecimal("50000"),
-                "tok-visa", "visa", 1, partialPayer, "https://backend.test/payment-orders/webhook", "enr-1");
+                "tok-visa", "visa", 1, partialPayer, "https://backend.test/payment-orders/webhook", "enr-1", ITEM);
 
         PaymentCreateRequest request = capturePaymentRequest().getValue();
         assertThat(request.getExternalReference()).isEqualTo("enr-1");
@@ -205,6 +228,22 @@ class MercadoPagoGatewayAdapterTest {
         assertThat(request.getPayer().getIdentification()).isNull();
         assertThat(request.getPayer().getAddress()).isNull();
         assertThat(request.getPayer().getPhone()).isNull();
+    }
+
+    @Test
+    @DisplayName("statement_descriptor se normaliza a mayúsculas, sin acentos y sin símbolos")
+    void normalizesStatementDescriptor() throws Exception {
+        MercadoPagoGatewayAdapter normalizedAdapter = new MercadoPagoGatewayAdapter(paymentClient,
+                paymentMethodClient, "test-token", 3000, 5000, false, " techcúp fútbol club ");
+        when(paymentClient.create(any(PaymentCreateRequest.class), any(MPRequestOptions.class)))
+                .thenReturn(payment(1L, "pending", null, null));
+
+        normalizedAdapter.createPseTransaction("idem-norm", new BigDecimal("50000"), "1007", PAYER,
+                "200.10.20.30", "https://frontend.test/checkout/pse-return",
+                "https://backend.test/payment-orders/webhook", "enr-1", ITEM);
+
+        PaymentCreateRequest request = capturePaymentRequest().getValue();
+        assertThat(request.getStatementDescriptor()).isEqualTo("TECHCUP FUTBOL CLUB");
     }
 
     @Test
@@ -268,7 +307,7 @@ class MercadoPagoGatewayAdapterTest {
 
         assertThatThrownBy(() -> adapter.createPseTransaction("idem-4", new BigDecimal("10000"), "1007",
                 PAYER, "200.10.20.30", "https://frontend.test/checkout/pse-return",
-                "https://backend.test/payment-orders/webhook", "enr-1"))
+                "https://backend.test/payment-orders/webhook", "enr-1", ITEM))
                 .isInstanceOf(PaymentGatewayException.class)
                 .hasMessageContaining("No se pudo crear la transacción PSE en Mercado Pago")
                 .hasCauseInstanceOf(MPApiException.class);
@@ -281,7 +320,7 @@ class MercadoPagoGatewayAdapterTest {
                 .thenThrow(new MPException("boom"));
 
         assertThatThrownBy(() -> adapter.createCardTransaction("idem-5", new BigDecimal("10000"),
-                "tok-visa", "visa", 1, CARD_PAYER, "https://backend.test/payment-orders/webhook", "enr-1"))
+                "tok-visa", "visa", 1, CARD_PAYER, "https://backend.test/payment-orders/webhook", "enr-1", ITEM))
                 .isInstanceOf(PaymentGatewayException.class)
                 .hasMessageContaining("No se pudo crear el pago con tarjeta en Mercado Pago")
                 .hasCauseInstanceOf(MPException.class);

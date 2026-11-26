@@ -35,6 +35,8 @@ Configuration follows the [12-factor](https://12factor.net/config) principle of 
 | `MP_ACCESS_TOKEN_PROD` / `MP_PUBLIC_KEY_PROD` | `prod` | Mercado Pago real credentials |
 | `MP_NOTIFICATION_URL_DEV` / `MP_NOTIFICATION_URL_PROD` | `dev` / `prod` | Webhook URL Mercado Pago calls on **this backend** |
 | `MP_CALLBACK_URL_DEV` / `MP_CALLBACK_URL_PROD` | `dev` / `prod` | URL Mercado Pago redirects the payer to on the **frontend**, after bank authentication |
+| `MP_STATEMENT_DESCRIPTOR` | all | Business name shown on the payer's card statement (default `TECHCUP`) |
+| `MP_ITEM_CATEGORY_ID` | all | Mercado Pago industry category of the item sent in `additional_info.items.category_id` (default `sports`) |
 
 ### Database
 
@@ -56,6 +58,8 @@ In `prod`, these variables are **mandatory** with no defaults — the service wi
 | `MP_NOTIFICATION_URL_PROD` | Same, for production | `prod` |
 | `MP_CALLBACK_URL_DEV` | Frontend URL Mercado Pago redirects the payer to after bank authentication | `dev` |
 | `MP_CALLBACK_URL_PROD` | Same, for production | `prod` |
+| `MP_STATEMENT_DESCRIPTOR` | Business name shown on the payer's card statement; letters, digits and spaces only, max. 22 characters | all |
+| `MP_ITEM_CATEGORY_ID` | Industry category sent in `additional_info.items.category_id`; Mercado Pago's fraud engine uses it to score the payment | all |
 
 !!! warning "The webhook requires a public URL"
     Mercado Pago **cannot** call `localhost`. To test the webhook flow in development, expose the service with a tunnel (ngrok or similar) and set `MP_NOTIFICATION_URL_DEV` to that public URL — never leave it pointing to `localhost` in any real environment.
@@ -87,6 +91,8 @@ spring:
 mercadopago:
   connect-timeout-millis: 3000
   read-timeout-millis: 5000
+  statement-descriptor: ${MP_STATEMENT_DESCRIPTOR:TECHCUP}
+  item-category-id: ${MP_ITEM_CATEGORY_ID:sports}
 ```
 
 `application-dev.yml` (excerpt):

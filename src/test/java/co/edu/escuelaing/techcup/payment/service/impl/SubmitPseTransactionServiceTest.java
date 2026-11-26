@@ -8,12 +8,14 @@ import co.edu.escuelaing.techcup.payment.service.Payer;
 import co.edu.escuelaing.techcup.payment.service.PaymentOrder;
 import co.edu.escuelaing.techcup.payment.service.PaymentOrderStatus;
 import co.edu.escuelaing.techcup.payment.service.ports.PaymentGatewayPort;
+import co.edu.escuelaing.techcup.payment.service.ports.PaymentItem;
 import co.edu.escuelaing.techcup.payment.service.ports.PaymentOrderRepositoryPort;
 import co.edu.escuelaing.techcup.payment.service.ports.PseTransactionResult;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.dao.OptimisticLockingFailureException;
 
 import java.math.BigDecimal;
@@ -46,7 +48,8 @@ class SubmitPseTransactionServiceTest {
     void setUp() {
         paymentOrderRepository = mock(PaymentOrderRepositoryPort.class);
         paymentGateway = mock(PaymentGatewayPort.class);
-        service = new SubmitPseTransactionService(paymentOrderRepository, paymentGateway, CALLBACK_URL, NOTIFICATION_URL);
+        service = new SubmitPseTransactionService(paymentOrderRepository, paymentGateway, CALLBACK_URL,
+                NOTIFICATION_URL, "sports");
         when(paymentOrderRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
     }
 
@@ -73,7 +76,7 @@ class SubmitPseTransactionServiceTest {
         void submitsSuccessfully() {
             PaymentOrder order = orderWith(PaymentOrderStatus.PENDING, LocalDateTime.now().plusMinutes(60));
             when(paymentOrderRepository.findByEnrollmentId("enr-1")).thenReturn(Optional.of(order));
-            when(paymentGateway.createPseTransaction(any(), any(), any(), any(), any(), any(), any(), any()))
+            when(paymentGateway.createPseTransaction(any(), any(), any(), any(), any(), any(), any(), any(), any()))
                     .thenReturn(new PseTransactionResult("mp-1", "pending", "https://mp.test/ticket/1"));
 
             PaymentOrder result = service.submit("enr-1", PAYER, "1007", IP_ADDRESS);
@@ -82,6 +85,26 @@ class SubmitPseTransactionServiceTest {
             assertThat(result.getMpPaymentId()).isEqualTo("mp-1");
             assertThat(result.getExternalResourceUrl()).isEqualTo("https://mp.test/ticket/1");
             verify(paymentOrderRepository).save(any());
+        }
+
+        @Test
+        @DisplayName("envía a Mercado Pago el item de la inscripción con id, descripción y categoría")
+        void sendsEnrollmentItemToMercadoPago() {
+            PaymentOrder order = orderWith(PaymentOrderStatus.PENDING, LocalDateTime.now().plusMinutes(60));
+            when(paymentOrderRepository.findByEnrollmentId("enr-1")).thenReturn(Optional.of(order));
+            when(paymentGateway.createPseTransaction(any(), any(), any(), any(), any(), any(), any(), any(), any()))
+                    .thenReturn(new PseTransactionResult("mp-1", "pending", null));
+
+            service.submit("enr-1", PAYER, "1007", IP_ADDRESS);
+
+            ArgumentCaptor<PaymentItem> itemCaptor = ArgumentCaptor.forClass(PaymentItem.class);
+            verify(paymentGateway).createPseTransaction(any(), any(), any(), any(), any(), any(), any(), any(),
+                    itemCaptor.capture());
+
+            assertThat(itemCaptor.getValue()).isEqualTo(new PaymentItem("enr-1",
+                    "Inscripción a torneo TECH-CUP",
+                    "Inscripción del equipo team-1 al torneo tournament-1",
+                    "sports", 1, new BigDecimal("50000")));
         }
     }
 
@@ -163,7 +186,7 @@ class SubmitPseTransactionServiceTest {
         void wrapsGatewayFailure() {
             PaymentOrder order = orderWith(PaymentOrderStatus.PENDING, LocalDateTime.now().plusMinutes(60));
             when(paymentOrderRepository.findByEnrollmentId("enr-1")).thenReturn(Optional.of(order));
-            when(paymentGateway.createPseTransaction(any(), any(), any(), any(), any(), any(), any(), any()))
+            when(paymentGateway.createPseTransaction(any(), any(), any(), any(), any(), any(), any(), any(), any()))
                     .thenThrow(new RuntimeException("Mercado Pago no disponible"));
 
             assertThatThrownBy(() -> service.submit("enr-1", PAYER, "1007", IP_ADDRESS))

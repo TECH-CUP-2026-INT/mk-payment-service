@@ -6,6 +6,7 @@ import co.edu.escuelaing.techcup.payment.service.PaymentMethodId;
 import co.edu.escuelaing.techcup.payment.service.ports.CardPayer;
 import co.edu.escuelaing.techcup.payment.service.ports.CardTransactionResult;
 import co.edu.escuelaing.techcup.payment.service.ports.PaymentGatewayPort;
+import co.edu.escuelaing.techcup.payment.service.ports.PaymentItem;
 import co.edu.escuelaing.techcup.payment.service.ports.PaymentMethodInfo;
 import co.edu.escuelaing.techcup.payment.service.ports.PaymentStatusResult;
 import co.edu.escuelaing.techcup.payment.service.ports.PseTransactionResult;
@@ -13,6 +14,7 @@ import com.mercadopago.client.common.IdentificationRequest;
 import com.mercadopago.client.payment.PaymentAdditionalInfoRequest;
 import com.mercadopago.client.payment.PaymentClient;
 import com.mercadopago.client.payment.PaymentCreateRequest;
+import com.mercadopago.client.payment.PaymentItemRequest;
 import com.mercadopago.client.payment.PaymentPayerAddressRequest;
 import com.mercadopago.client.payment.PaymentPayerPhoneRequest;
 import com.mercadopago.client.payment.PaymentPayerRequest;
@@ -31,8 +33,10 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
+import java.text.Normalizer;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -49,6 +53,11 @@ import java.util.Map;
  * <p>El access token, los timeouts y los headers se pasan por request vía
  * {@link MPRequestOptions}; no se muta la configuración global estática del SDK.</p>
  *
+ * <p>Cada pago viaja con {@code statement_descriptor} (para que el pagador
+ * reconozca el cobro en su estado de cuenta) y con {@code additional_info.items}
+ * (id, title, description, category_id, quantity, unit_price), los datos que el
+ * motor de prevención de fraude de Mercado Pago usa para aprobar la transacción.</p>
+ *
  * @see <a href="https://www.mercadopago.com.co/developers/es/docs/checkout-bricks/payment-brick/payment-submission/pse">PSE con Payment Brick</a>
  */
 @Component
@@ -57,6 +66,7 @@ public class MercadoPagoGatewayAdapter implements PaymentGatewayPort {
     private static final Logger log = LoggerFactory.getLogger(MercadoPagoGatewayAdapter.class);
     private static final String IDEMPOTENCY_HEADER = "X-Idempotency-Key";
     private static final String TEST_TOKEN_HEADER = "x-test-token";
+    private static final int MAX_STATEMENT_DESCRIPTOR_LENGTH = 22;
 
     private final PaymentClient paymentClient;
     private final PaymentMethodClient paymentMethodClient;
@@ -64,6 +74,7 @@ public class MercadoPagoGatewayAdapter implements PaymentGatewayPort {
     private final int connectTimeoutMillis;
     private final int readTimeoutMillis;
     private final boolean testToken;
+    private final String statementDescriptor;
 
     @Autowired
     public MercadoPagoGatewayAdapter(
@@ -72,19 +83,21 @@ public class MercadoPagoGatewayAdapter implements PaymentGatewayPort {
             @Value("${mercadopago.access-token}") String accessToken,
             @Value("${mercadopago.connect-timeout-millis}") int connectTimeoutMillis,
             @Value("${mercadopago.read-timeout-millis}") int readTimeoutMillis,
-            @Value("${mercadopago.test-token:false}") boolean testToken) {
+            @Value("${mercadopago.test-token:false}") boolean testToken,
+            @Value("${mercadopago.statement-descriptor:TECHCUP}") String statementDescriptor) {
         this.paymentClient = paymentClient;
         this.paymentMethodClient = paymentMethodClient;
         this.accessToken = accessToken;
         this.connectTimeoutMillis = connectTimeoutMillis;
         this.readTimeoutMillis = readTimeoutMillis;
         this.testToken = testToken;
+        this.statementDescriptor = normalizeStatementDescriptor(statementDescriptor);
     }
 
     @Override
     public PseTransactionResult createPseTransaction(String idempotencyKey, BigDecimal amount,
             String financialInstitution, Payer payer, String ipAddress, String callbackUrl,
-            String notificationUrl, String externalReference) {
+            String notificationUrl, String externalReference, PaymentItem item) {
         log.info("[PSE] Creando pago — idempotencyKey={} financialInstitution={} externalReference={} testToken={}",
                 idempotencyKey, financialInstitution, externalReference, testToken);
         try {
@@ -94,12 +107,11 @@ public class MercadoPagoGatewayAdapter implements PaymentGatewayPort {
                     .callbackUrl(callbackUrl)
                     .notificationUrl(notificationUrl)
                     .externalReference(externalReference)
+                    .statementDescriptor(statementDescriptor)
                     .transactionDetails(PaymentTransactionDetailsRequest.builder()
                             .financialInstitution(financialInstitution)
                             .build())
-                    .additionalInfo(PaymentAdditionalInfoRequest.builder()
-                            .ipAddress(ipAddress)
-                            .build())
+                    .additionalInfo(additionalInfo(ipAddress, item))
                     .payer(PaymentPayerRequest.builder()
                             .email(payer.email())
                             .entityType(payer.entityType())
@@ -148,7 +160,7 @@ public class MercadoPagoGatewayAdapter implements PaymentGatewayPort {
     @Override
     public CardTransactionResult createCardTransaction(String idempotencyKey, BigDecimal amount,
             String token, String paymentMethodId, Integer installments, CardPayer payer,
-            String notificationUrl, String externalReference) {
+            String notificationUrl, String externalReference, PaymentItem item) {
         try {
             PaymentCreateRequest request = PaymentCreateRequest.builder()
                     .transactionAmount(amount)
@@ -157,6 +169,8 @@ public class MercadoPagoGatewayAdapter implements PaymentGatewayPort {
                     .installments(installments != null ? installments : 1)
                     .notificationUrl(notificationUrl)
                     .externalReference(externalReference)
+                    .statementDescriptor(statementDescriptor)
+                    .additionalInfo(additionalInfo(null, item))
                     .payer(toCardPayer(payer))
                     .build();
 
@@ -238,6 +252,55 @@ public class MercadoPagoGatewayAdapter implements PaymentGatewayPort {
                 .socketTimeout(readTimeoutMillis)
                 .customHeaders(headers)
                 .build();
+    }
+
+    /**
+     * Builds {@code additional_info} with the item being purchased. Item data
+     * (id, title, description, category_id, quantity, unit_price) is what
+     * Mercado Pago's fraud engine scores, so it travels on every payment.
+     */
+    private static PaymentAdditionalInfoRequest additionalInfo(String ipAddress, PaymentItem item) {
+        if (ipAddress == null && item == null) {
+            return null;
+        }
+        var builder = PaymentAdditionalInfoRequest.builder().ipAddress(ipAddress);
+        if (item != null) {
+            builder.items(List.of(PaymentItemRequest.builder()
+                    .id(blankToNull(item.id()))
+                    .title(blankToNull(item.title()))
+                    .description(blankToNull(item.description()))
+                    .categoryId(blankToNull(item.categoryId()))
+                    .quantity(item.quantity())
+                    .unitPrice(item.unitPrice())
+                    .build()));
+        }
+        return builder.build();
+    }
+
+    /**
+     * Mercado Pago only accepts letters, digits and spaces in
+     * {@code statement_descriptor}, up to 22 characters, and rejects the whole
+     * payment otherwise. Normalizing here keeps a bad configuration from
+     * breaking every transaction.
+     */
+    private static String normalizeStatementDescriptor(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        String withoutAccents = Normalizer.normalize(value, Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "");
+        String normalized = withoutAccents.trim().toUpperCase(Locale.ROOT)
+                .replaceAll("[^A-Z0-9 ]", "")
+                .replaceAll("\\s+", " ");
+        if (normalized.length() > MAX_STATEMENT_DESCRIPTOR_LENGTH) {
+            normalized = normalized.substring(0, MAX_STATEMENT_DESCRIPTOR_LENGTH).trim();
+        }
+        if (!normalized.equals(value.trim())) {
+            log.warn("statement_descriptor '{}' se normalizó a '{}': Mercado Pago solo acepta letras sin "
+                    + "acentos, números y espacios (máximo {} caracteres)",
+                    value, normalized, MAX_STATEMENT_DESCRIPTOR_LENGTH);
+        }
+        return normalized.isBlank() ? null : normalized;
     }
 
     /**

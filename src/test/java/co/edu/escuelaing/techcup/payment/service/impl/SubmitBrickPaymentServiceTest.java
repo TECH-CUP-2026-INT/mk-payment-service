@@ -5,10 +5,12 @@ import co.edu.escuelaing.techcup.payment.service.PaymentOrderStatus;
 import co.edu.escuelaing.techcup.payment.service.ports.CardPayer;
 import co.edu.escuelaing.techcup.payment.service.ports.CardTransactionResult;
 import co.edu.escuelaing.techcup.payment.service.ports.PaymentGatewayPort;
+import co.edu.escuelaing.techcup.payment.service.ports.PaymentItem;
 import co.edu.escuelaing.techcup.payment.service.ports.PaymentOrderRepositoryPort;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -19,6 +21,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class SubmitBrickPaymentServiceTest {
@@ -37,7 +40,7 @@ class SubmitBrickPaymentServiceTest {
         paymentOrderRepository = mock(PaymentOrderRepositoryPort.class);
         paymentGateway = mock(PaymentGatewayPort.class);
         service = new SubmitBrickPaymentService(paymentOrderRepository, paymentGateway,
-                "https://frontend.test/checkout/pse-return", NOTIFICATION_URL);
+                "https://frontend.test/checkout/pse-return", NOTIFICATION_URL, "sports");
     }
 
     private static PaymentOrder aPendingOrder() {
@@ -61,7 +64,7 @@ class SubmitBrickPaymentServiceTest {
 
     private void givenMercadoPagoReplies(CardTransactionResult result) {
         when(paymentGateway.createCardTransaction(any(), any(), eq("tok-visa"), eq("visa"), eq(1),
-                eq(CARD_PAYER), eq(NOTIFICATION_URL), eq("enr-1")))
+                eq(CARD_PAYER), eq(NOTIFICATION_URL), eq("enr-1"), any()))
                 .thenReturn(result);
     }
 
@@ -106,5 +109,23 @@ class SubmitBrickPaymentServiceTest {
 
         assertThat(result.getStatus()).isEqualTo(PaymentOrderStatus.AWAITING_BANK_CONFIRMATION);
         assertThat(result.getGatewayStatusDetail()).isEqualTo("pending_contingency");
+    }
+
+    @Test
+    @DisplayName("envía a Mercado Pago el item de la inscripción con id, descripción y categoría")
+    void sendsEnrollmentItemToMercadoPago() {
+        givenPendingOrder();
+        givenMercadoPagoReplies(new CardTransactionResult("1328689408", "approved", "accredited"));
+
+        submitCard();
+
+        ArgumentCaptor<PaymentItem> itemCaptor = ArgumentCaptor.forClass(PaymentItem.class);
+        verify(paymentGateway).createCardTransaction(any(), any(), any(), any(), any(), any(), any(), any(),
+                itemCaptor.capture());
+
+        assertThat(itemCaptor.getValue()).isEqualTo(new PaymentItem("enr-1",
+                "Inscripción a torneo TECH-CUP",
+                "Inscripción del equipo team-1 al torneo tournament-1",
+                "sports", 1, new BigDecimal("50000")));
     }
 }

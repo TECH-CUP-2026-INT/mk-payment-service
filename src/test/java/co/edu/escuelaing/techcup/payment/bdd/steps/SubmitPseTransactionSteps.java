@@ -44,7 +44,8 @@ public class SubmitPseTransactionSteps {
     public void setUp() {
         paymentOrderRepository = mock(PaymentOrderRepositoryPort.class);
         paymentGateway = mock(PaymentGatewayPort.class);
-        service = new SubmitPseTransactionService(paymentOrderRepository, paymentGateway, CALLBACK_URL, NOTIFICATION_URL);
+        service = new SubmitPseTransactionService(paymentOrderRepository, paymentGateway, CALLBACK_URL,
+                NOTIFICATION_URL, "sports");
         result = null;
         thrownException = null;
         when(paymentOrderRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
@@ -72,7 +73,7 @@ public class SubmitPseTransactionSteps {
 
     @Given("Mercado Pago acepta la transacción PSE con referencia {string} y url {string}")
     public void mercadoPagoAceptaLaTransaccion(String mpPaymentId, String url) {
-        when(paymentGateway.createPseTransaction(any(), any(), any(), any(), any(), any(), any(), any()))
+        when(paymentGateway.createPseTransaction(any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(new PseTransactionResult(mpPaymentId, "pending", url));
     }
 

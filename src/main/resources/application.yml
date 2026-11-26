@@ -37,3 +37,9 @@ payment-order:
 mercadopago:
   connect-timeout-millis: 3000
   read-timeout-millis: 5000
+  # Texto que el pagador ve en el estado de cuenta de su tarjeta. Mercado Pago
+  # solo acepta letras sin acentos, números y espacios (máx. 22 caracteres).
+  statement-descriptor: ${MP_STATEMENT_DESCRIPTOR:TECHCUP}
+  # Categoría de industria del item (additional_info.items.category_id). Con
+  # esto el motor antifraude valida mejor la transacción y rechaza menos.
+  item-category-id: ${MP_ITEM_CATEGORY_ID:sports}
