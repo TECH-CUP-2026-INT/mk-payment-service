@@ -235,8 +235,9 @@ class MercadoPagoGatewayAdapterTest {
     void normalizesStatementDescriptor() throws Exception {
         MercadoPagoGatewayAdapter normalizedAdapter = new MercadoPagoGatewayAdapter(paymentClient,
                 paymentMethodClient, "test-token", 3000, 5000, false, " techcúp fútbol club ");
+        Payment response = payment(1L, "pending", null, null);
         when(paymentClient.create(any(PaymentCreateRequest.class), any(MPRequestOptions.class)))
-                .thenReturn(payment(1L, "pending", null, null));
+                .thenReturn(response);
 
         normalizedAdapter.createPseTransaction("idem-norm", new BigDecimal("50000"), "1007", PAYER,
                 "200.10.20.30", "https://frontend.test/checkout/pse-return",
